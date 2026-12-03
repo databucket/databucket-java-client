@@ -109,7 +109,7 @@ public final class Bucket<T> {
 
     Page<T> fetch(Rules rules, int page, int limit, String sort, boolean count) {
         JsonNode json = databucket.call("POST", path + "/get?page=" + page + "&limit=" + limit + "&sort=" + encode(sort)
-                + (count ? "" : "&count=false"), rules.toBody());
+                + "&count=" + count, rules.toBody());
         // not counted (count=false): no 'total' and 'totalPages' in the response
         boolean counted = json.has("total");
         return new Page<>(rows(json.path("data")), json.path("page").asInt(page), json.path("limit").asInt(limit),
@@ -128,7 +128,7 @@ public final class Bucket<T> {
         if (forUser != null)
             body.put("targetOwnerUsername", forUser);
         JsonNode json = databucket.call("POST", path + "/reserve?limit=" + limit + "&sort=" + encode(sort)
-                + (count ? "" : "&count=false"), body);
+                + "&count=" + count, body);
         // not counted (count=false): no 'available' in the response
         return new Reservation<>(rows(json.path("data")), json.has("available") ? json.path("available").asLong() : -1);
     }
