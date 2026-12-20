@@ -8,7 +8,7 @@ data from your automated tests.
 - Java 11+, one dependency (Jackson), the JDK `HttpClient`
 - API version 2 of Databucket (3.13.0 or newer; history search and history for ROBOT accounts: 3.14.0)
 - Sign-in with a password or with a token of your identity provider (SSO robot accounts, Databucket 3.10.0+);
-  the token is renewed when it expires
+  the token is renewed when it expires; or an API token (Databucket 4.3.0+) - no password at all
 - Thread-safe; parallel tests never reserve the same row
 
 ```xml
@@ -125,11 +125,24 @@ Errors come as `DatabucketException` with the HTTP status and the server's messa
 ```java
 .password("tests-robot", password)       // POST /api/public/signin
 .ssoToken(() -> fetchTokenFromIdp())     // POST /api/public/sso/token-exchange (client credentials of a ROBOT)
-.token(databucketToken)                  // a token you already have (not renewed)
+.token(System.getenv("DATABUCKET_TOKEN")) // an API token (dbk_..., 4.3.0+) or a token you already have (not renewed)
 .project(15) / .project("Acme Shop")
 .timeout(Duration.ofSeconds(10))
 .httpClient(HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress("proxy", 8080))).build())
 ```
+
+**API tokens** (Databucket 4.3.0+): an admin of the project makes a token of your robot user in **Settings → Users →
+API tokens**, valid for up to a year, so the tests need no password:
+
+```java
+Databucket databucket = Databucket.builder("https://databucket.example.com")
+        .token(System.getenv("DATABUCKET_TOKEN"))   // dbk_...; the token holds the project
+        .build();
+```
+
+The client logs a warning (once) when the token expires within 14 days; `tokenExpiresAt()` tells when. A refused
+token (expired, revoked, the user disabled or out of the project) gives a `DatabucketException` with the status 401
+that says so.
 
 Requests are logged at DEBUG level with `System.Logger` (`pl.databucket.client.Databucket`).
 
