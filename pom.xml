@@ -148,9 +148,10 @@
                         <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
-                            <!-- publish when the validation passes and wait for it, as OSSRH did with autoReleaseAfterClose -->
+                            <!-- publish when the validation passes; wait only for the validation (errors still fail the
+                                 build), the publication itself takes minutes to hours and goes on in the Portal -->
                             <autoPublish>true</autoPublish>
-                            <waitUntil>published</waitUntil>
+                            <waitUntil>validated</waitUntil>
                         </configuration>
                     </plugin>
                 </plugins>
