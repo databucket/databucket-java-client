@@ -14,6 +14,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +40,10 @@ import java.util.function.Supplier;
 public final class Databucket {
 
     public static final String API_VERSION_HEADER = "Databucket-Api-Version";
+    /** Sent by Databucket 4.3.0+ with the answers to a request with an API token: when the token expires. */
+    public static final String TOKEN_EXPIRES_HEADER = "Databucket-Token-Expires";
+    /** A warning is logged once when the API token expires within this time. */
+    static final Duration EXPIRY_WARNING = Duration.ofDays(14);
     static final String API_VERSION = "2";
     static final String USER_AGENT = "databucket-java-client/2";
 
@@ -53,6 +59,8 @@ public final class Databucket {
 
     private volatile String token;
     private volatile Project project;
+    private volatile Instant tokenExpiresAt;
+    private volatile boolean expiryWarned;
 
     private Databucket(Builder builder) {
         this.baseUrl = builder.url.endsWith("/") ? builder.url.substring(0, builder.url.length() - 1) : builder.url;
@@ -131,6 +139,15 @@ public final class Databucket {
                 signIn();
             return token;
         }
+    }
+
+    /**
+     * When the API token expires, as the server tells it (Databucket 4.3.0+, header {@value #TOKEN_EXPIRES_HEADER});
+     * null before the first call and for a sign-in token. A warning is logged once when it is less than 14 days away:
+     * ask an admin for a new token (Settings → Users → API tokens).
+     */
+    public Instant tokenExpiresAt() {
+        return tokenExpiresAt;
     }
 
     ObjectMapper mapper() {
@@ -221,7 +238,11 @@ public final class Databucket {
             builder.method(method, HttpRequest.BodyPublishers.noBody());
         HttpRequest request = builder.build();
         HttpResponse<String> response = send(request);
+        readTokenExpiry(response);
 
+        if (response.statusCode() == 401 && signIn == null)
+            throw new DatabucketException(401, "The token was refused: an API token expired or was revoked, or its user"
+                    + " was disabled or left the project (" + method + " " + request.uri().getPath() + ")", response.body());
         if (response.statusCode() == 401 && retry && signIn != null) {
             // the token expired: sign in again once
             synchronized (this) {
@@ -231,6 +252,24 @@ public final class Databucket {
             return call(method, path, body, false);
         }
         return handle(request, response);
+    }
+
+    private void readTokenExpiry(HttpResponse<String> response) {
+        String value = response.headers().firstValue(TOKEN_EXPIRES_HEADER).orElse(null);
+        if (value == null)
+            return;
+        Instant expiresAt;
+        try {
+            expiresAt = Instant.parse(value);
+        } catch (DateTimeParseException e) {
+            return;
+        }
+        tokenExpiresAt = expiresAt;
+        if (!expiryWarned && expiresAt.isBefore(Instant.now().plus(EXPIRY_WARNING))) {
+            expiryWarned = true;
+            LOG.log(System.Logger.Level.WARNING, "The Databucket API token expires at {0}: ask an admin of the project"
+                    + " for a new one (Settings > Users > API tokens)", expiresAt);
+        }
     }
 
     private HttpRequest.Builder request(String path) {
@@ -363,7 +402,10 @@ public final class Databucket {
             return this;
         }
 
-        /** Use a Databucket token you already have (no sign-in; it is not renewed). */
+        /**
+         * Use a Databucket token you already have (no sign-in; it is not renewed): an API token ({@code dbk_...},
+         * Databucket 4.3.0+, made by an admin in Settings → Users → API tokens, valid up to a year) or a sign-in token.
+         */
         public Builder token(String token) {
             this.token = token;
             return this;
